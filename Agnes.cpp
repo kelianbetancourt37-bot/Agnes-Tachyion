@@ -557,4 +557,241 @@ static void manejarMensaje(const json& m) {
             return;
         }
         if (arg == "off") {
+            decir("😴 Agnes se retira de este grupo. Usa .bot on para llamarla de vuelta.");
+        } else if (arg == "on") {
+            encenderGrupo(grupoId);
+            decir("🍺 ¡Agnes ha vuelto a la posada!");
+        } else {
+            decir(string("Agnes está ") + (grupoApagado(grupoId) ? "apagada" : "encendida") +
+                  " en este grupo. Usa .bot on o .bot off.");
+        }
+        return;
+    }
+
+    // Si el grupo está apagado, ignorar todo lo demás
+    if (esGrupo && grupoApagado(grupoId)) return;
+
+    // Comandos de administración en privado
+    if (!esGrupo && admin) {
+        if (cmd == ".grupos") {
+            string l = listarApagados();
+            decir(l.empty() ? "No hay grupos apagados." : "Grupos apagados:\n" + l);
+            return;
+        }
+        if (cmd == ".apagar" || cmd == ".encender") {
+            string gid;
+            ss >> gid;
+            if (gid.empty()) { decir("Uso: " + cmd + " <id_grupo>"); return; }
+            if (cmd == ".apagar") { apagarGrupo(gid); decir("Grupo apagado."); }
+            else decir(encenderGrupo(gid) ? "Grupo encendido." : "Ese grupo no estaba apagado.");
+            return;
+        }
+        if (cmd == ".addadmin") {
+            string n;
+            ss >> n;
+            if (!soloDigitos(n)) { decir("Uso: .addadmin <numero> (solo dígitos, con código de país)"); return; }
+            addAdmin(n);
+            decir("Administrador añadido: " + n);
+            return;
+        }
+    }
+
+    if (cmd == ".adminmenu") {
+        decir(admin ? string(AYUDA_ADMIN).substr(2) : "Este panel es solo para administradores.");
+        return;
+    }
+
+    // ── Menú y ayuda ──
+    if (cmd == "menu" || cmd == ".menu" || cmd == "hola" || cmd == ".start") {
+        decir(AYUDA);
+        return;
+    }
+    if (cmd == ".ayuda") {
+        decir(string(AYUDA) + (admin ? AYUDA_ADMIN : ""));
+        return;
+    }
+    if (cmd.empty() || cmd[0] != '.') return;
+
+    static const std::vector<string> pendientes = {
+        ".trabajar", ".daily", ".cofre", ".mercado", ".crimen", ".apostar", ".banco",
+        ".depositar", ".retirar", ".inventario", ".levelup", ".setgene", ".setage",
+        ".setbirth", ".setdesc", ".descargar", ".mediafire", ".mega", ".facebook",
+        ".instagram", ".tiktok", ".youtube", ".imagen", ".pin", ".saludar", ".beso",
+        ".abrazo", ".golpe", ".kill", ".caricia", ".correr", ".welcome", ".reglas"};
+    if (std::find(pendientes.begin(), pendientes.end(), cmd) != pendientes.end()) {
+        decir("🚧 `" + cmd + "` aún está en desarrollo.");
+        return;
+    }
+
+    if (cmd == ".tirar") {
+        decir("🎲 Sacaste " + std::to_string(tirar(20)));
+        return;
+    }
+
+    if (cmd == ".sticker") {
+        if (mediaId.empty()) {
+            decir("Envía una imagen y escribe .sticker en el pie de foto.");
+            return;
+        }
+        string in = "tmp/" + from + "_in", out = "tmp/" + from + "_sticker.webp";
+        if (!descargarMedia(mediaId, in)) { decir("No pude descargar la imagen."); return; }
+        if (!crearSticker(in, out)) { decir("No pude crear el sticker. Prueba con otra imagen."); return; }
+        string id = subirMedia(out, "image/webp");
+        if (id.empty()) decir("Error al subir el sticker.");
+        else enviarMedia(dest, esGrupo, "sticker", id);
+        return;
+    }
+
+    if (cmd == ".crear") {
+        string nombre;
+        ss >> nombre;
+        nombre = limpiarNombre(nombre);
+        if (nombre.empty()) {
+            decir("Usa: .crear <nombre> (solo letras y números)");
+            return;
+        }
+        Jugador j;
+        j.num = from;
+        j.nombre = nombre;
+        guardar(j);
+        decir("⚔️ Bienvenido, " + nombre + "!\nEscribe .explorar para tu primera batalla o .menu.");
+        return;
+    }
+
+    Jugador j;
+    if (!cargar(from, j)) {
+        decir("Aún no tienes héroe. Usa .crear <nombre>.");
+        return;
+    }
+
+    if (cmd == ".explorar") {
+        string r = explorar(j);
+        guardar(j);
+        if (esGrupo)
+            decir(r);
+        else
+            enviarBotones(from, r, {{".explorar", "⚔️ Otra vez"},
+                                    {".descansar", "🍺 Descansar"},
+                                    {".perfil", "📜 Perfil"}});
+    } else if (cmd == ".level") {
+        decir("📈 Nivel " + std::to_string(j.nivel) + "  |  XP " + std::to_string(j.xp) +
+              "/" + std::to_string(j.xpSiguiente()));
+    } else if (cmd == ".setname") {
+        string n;
+        ss >> n;
+        n = limpiarNombre(n);
+        if (n.empty()) {
+            decir("Uso: .setname <nombre> (solo letras y números)");
+        } else {
+            j.nombre = n;
+            guardar(j);
+            decir("✏️ Ahora te llamas " + n + ".");
+        }
+    } else if (cmd == ".descansar") {
+        j.hp = j.hpMax;
+        guardar(j);
+        decir("🍺 Descansas en la posada de Agnes. HP restaurado.");
+    } else if (cmd == ".foto") {
+        if (mediaId.empty()) {
+            decir("Envía una imagen y escribe .foto en el pie de foto.");
+            return;
+        }
+        if (descargarMedia(mediaId, "fotos/" + from + ".jpg"))
+            decir("📸 Avatar guardado. Míralo con .perfil.");
+        else
+            decir("No pude descargar la imagen.");
+    } else if (cmd == ".perfil") {
+        string ruta = crearTarjeta(j);
+        string id = existe(ruta) ? subirMedia(ruta, "image/png") : "";
+        if (id.empty()) decir(textoPerfil(j));
+        else enviarMedia(dest, esGrupo, "image", id, textoPerfil(j));
+    } else {
+        decir(AYUDA);
+    }
+}
+
+static void procesarPayload(const json& p) {
+    try {
+        for (const auto& entry : p.value("entry", json::array()))
+            for (const auto& change : entry.value("changes", json::array())) {
+                const json& v = change.value("value", json::object());
+                for (const auto& msg : v.value("messages", json::array()))
+                    manejarMensaje(msg);
+            }
+    } catch (const std::exception& e) {
+        std::cerr << "Error procesando payload: " << e.what() << "\n";
+    }
+}
+
+// ───────────────────────── Servidor ─────────────────────────
+int main() {
+    if (TOKEN.empty() || PHONE_ID.empty() || VERIFY.empty()) {
+        std::cerr << "Faltan variables: WA_TOKEN, WA_PHONE_ID, WA_VERIFY\n";
+        return 1;
+    }
+    curl_global_init(CURL_GLOBAL_ALL);
+    asegurarCarpetas();
+    initDb();
+
+    int port = std::atoi(env("PORT", "8080").c_str());
+
+    std::cout << "\n=====================================\n"
+              << "   🏰 AGNES - Bot de rol medieval\n"
+              << "=====================================\n"
+              << "Servidor en el puerto " << port << "\n"
+              << "Webhook: https://TU-TUNEL/webhook\n";
+
+    if (!hayAdmins()) {
+        gCodigoAdmin = generarCodigo();
+        std::cout << "\n🔑 CÓDIGO DE VINCULACIÓN DE ADMINISTRADOR:\n\n"
+                  << "        " << gCodigoAdmin << "\n\n"
+                  << "Envía a Agnes por WhatsApp:  .admin " << gCodigoAdmin << "\n"
+                  << "(Solo sirve una vez; te convierte en administrador.)\n";
+    } else {
+        std::cout << "\n👑 Ya hay un administrador vinculado.\n";
+    }
+    std::cout << "=====================================\n\n";
+
+    httplib::Server svr;
+
+    // Verificación del webhook (Meta)
+    svr.Get("/webhook", [](const httplib::Request& req, httplib::Response& res) {
+        if (req.get_param_value("hub.mode") == "subscribe" &&
+            req.get_param_value("hub.verify_token") == VERIFY) {
+            res.set_content(req.get_param_value("hub.challenge"), "text/plain");
+        } else {
+            res.status = 403;
+        }
+    });
+
+    // Mensajes entrantes: responder 200 rápido y procesar en otro hilo
+    svr.Post("/webhook", [](const httplib::Request& req, httplib::Response& res) {
+        res.set_content("ok", "text/plain");
+        if (DEBUG) std::cerr << "[WEBHOOK] " << req.body << "\n";
+        json p = json::parse(req.body, nullptr, false);
+        if (p.is_discarded()) return;
+        std::thread([p] { procesarPayload(p); }).detach();
+    });
+
+    // API para la app: GET /api/jugador/<numero>  (cabecera X-API-Key)
+    svr.Get(R"(/api/jugador/(\d+))", [](const httplib::Request& req, httplib::Response& res) {
+        if (APP_KEY.empty() || req.get_header_value("X-API-Key") != APP_KEY) {
+            res.status = 401;
+            return;
+        }
+        std::lock_guard<std::mutex> lock(gMutex);
+        Jugador j;
+        if (!cargar(req.matches[1], j)) {
+            res.status = 404;
+            return;
+        }
+        json o = {{"nombre", j.nombre}, {"nivel", j.nivel}, {"hp", j.hp},
+                  {"hpMax", j.hpMax},   {"fuerza", j.fuerza}, {"xp", j.xp},
+                  {"xpSiguiente", j.xpSiguiente()}};
+        res.set_content(o.dump(), "application/json");
+    });
+
+    svr.listen("0.0.0.0", port);
+    return 0;
+}
       
